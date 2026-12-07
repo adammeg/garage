@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDatabase } from "@/lib/mongodb";
-import { idFilter, normalizePlate, validFuelCardCode, vehicleFromDocument } from "@/lib/garage";
+import { idFilter, normalizePlate, parseFuelCard, vehicleFromDocument } from "@/lib/garage";
 import { garageLocalTime } from "@/lib/appointment-times";
 import { requireSession } from "@/lib/auth";
 import { isVehicleStatus, vehicleStatus } from "@/lib/vehicle-status";
@@ -34,7 +34,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   if (body.action === "update") {
-    if (!validFuelCardCode(body.fuelCardCode)) return NextResponse.json({ error: "Code de carte carburant invalide (80 caractères maximum)." }, { status: 400 });
+    const fuelCard = parseFuelCard(body);
+    if (!fuelCard) return NextResponse.json({ error: "Le numéro et le code de carte carburant acceptent chacun jusqu’à 80 caractères." }, { status: 400 });
     const plate = normalizePlate(String(body.plate || ""));
     const mileage = Number(body.mileage);
     const nextOil = Number(body.nextOil);
@@ -52,7 +53,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const result = await database.collection("vehicles").findOneAndUpdate(
       filter,
-      { $set: { ...(body.fuelCardCode === undefined ? {} : { fuelCardCode: body.fuelCardCode.trim() }), plate, plateKey: plate.replace(/\s/g, ""), make: String(body.make).trim(), model: String(body.model).trim(), year, owner: String(body.owner || "").trim(), phone: String(body.phone || "").trim(), mileage, nextOil, updatedAt: new Date(), ...(body.status === undefined ? {} : { status: vehicleStatus(body.status) }) } },
+      { $set: { ...fuelCard, plate, plateKey: plate.replace(/\s/g, ""), make: String(body.make).trim(), model: String(body.model).trim(), year, owner: String(body.owner || "").trim(), phone: String(body.phone || "").trim(), mileage, nextOil, updatedAt: new Date(), ...(body.status === undefined ? {} : { status: vehicleStatus(body.status) }) } },
       { returnDocument: "after" },
     );
     if (!result) return NextResponse.json({ error: "Véhicule introuvable." }, { status: 404 });

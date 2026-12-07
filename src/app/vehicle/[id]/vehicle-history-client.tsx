@@ -7,9 +7,10 @@ import Link from "next/link";
 import styles from "./vehicle.module.css";
 import FrenchInterface from "../../french-interface";
 
+import { FuelCardDetails } from "../../fuel-card";
 import VehicleStatusDot from "../../vehicle-status-dot";
 import type { VehicleRecord } from "@/lib/garage";
-type Vehicle = Pick<VehicleRecord, "fuelCardCode" | "id" | "plate" | "make" | "model" | "year" | "mileage" | "nextOil" | "status" | "history">;
+type Vehicle = Pick<VehicleRecord, "fuelCardNumber" | "fuelCardCode" | "id" | "plate" | "make" | "model" | "year" | "mileage" | "nextOil" | "status" | "history">;
 
 export default function VehicleHistoryClient({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -33,7 +34,7 @@ export default function VehicleHistoryClient({ params }: { params: Promise<{ id:
     <header className={styles.header}><span className={styles.brand} role="img" aria-label="Atelier"><span className={styles.brandIcon}><Wrench size={17} /></span><span>ATELIER<small>GARAGE SERVICE RECORD</small></span></span><span className={styles.publicLabel}>CUSTOMER COPY</span></header>
     <section className={styles.hero}><div className={styles.eyebrow}>DIGITAL MAINTENANCE RECORD</div><div className={styles.vehicleTitle}><span className={styles.carIcon}><CarFront size={26} /></span><div><span><VehicleStatusDot status={vehicle.status} />{vehicle.plate}</span><h1>{vehicle.make} {vehicle.model}</h1><p>{vehicle.year} model · Tunis</p></div></div></section>
     <section className={styles.nextService}><div><span className={styles.sectionLabel}><Clock3 size={14} /> NEXT OIL CHANGE</span><strong>{new Intl.NumberFormat("en-US").format(vehicle.nextOil)} <small>km</small></strong><p><CircleAlert size={14} /> {new Intl.NumberFormat("en-US").format(Math.max(0, vehicle.nextOil - vehicle.mileage))} km remaining</p></div><div className={styles.qr}><QRCodeSVG value={window.location.href} size={88} includeMargin /></div></section>
-    {vehicle.fuelCardCode && <section className={styles.fuelCard}><h2>Carte carburant</h2><code translate="no">{vehicle.fuelCardCode}</code></section>}
+    <FuelCardDetails vehicle={vehicle} className={styles.fuelCard} />
     <div className={styles.bookingAction}>
       <Link className={styles.confirm} href={`/vehicle/${vehicle.id}/appointments`}>
         <CalendarDays size={18} aria-hidden="true" /> Prendre rendez-vous
