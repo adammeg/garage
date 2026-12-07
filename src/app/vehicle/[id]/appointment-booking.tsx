@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import VehicleStatusDot from "../../vehicle-status-dot";
 import type { VehicleStatus } from "@/lib/vehicle-status";
 import { CalendarDays } from "lucide-react";
-import { isBookingDate, isGarageClosed, MAX_APPOINTMENT_REASON_LENGTH } from "@/lib/appointment-times";
+import { canReserveDate, nextDay, isGarageClosed, MAX_APPOINTMENT_REASON_LENGTH } from "@/lib/appointment-times";
 import styles from "./vehicle.module.css";
 
 type Schedule = { available: string[]; upcoming: string[]; reasons: Record<string, string | null> };
@@ -20,7 +20,13 @@ function describeSlot(slot: string) {
 type BookingProps = { vehicle?: { id: string; plate: string; status: VehicleStatus }; today: string };
 
 export default function AppointmentBooking({ vehicle, today }: BookingProps) {
-  const [date, setDate] = useState(today);
+  const tomorrow = nextDay(today);
+  const [date, setDate] = useState(isGarageClosed(tomorrow) ? nextDay(tomorrow) : tomorrow);
+  const [confirmed, setConfirmed] = useState<{ plate: string; slot: string } | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (confirmed) dialog.current?.showModal();
+  }, [confirmed]);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [selected, setSelected] = useState("");
   const [plate, setPlate] = useState("");
@@ -31,7 +37,7 @@ export default function AppointmentBooking({ vehicle, today }: BookingProps) {
   const [saving, setSaving] = useState(false);
   const endpoint = vehicle ? `/api/vehicles/${vehicle.id}/appointments` : "/api/appointments";
   const canBook = Boolean(selected && reason.trim() && (vehicle || plate.trim())) && !saving;
-  const validDate = isBookingDate(date) && date >= today;
+  const validDate = canReserveDate(date, today);
 
   useEffect(() => {
     if (!validDate) return;
@@ -71,7 +77,7 @@ export default function AppointmentBooking({ vehicle, today }: BookingProps) {
       const data = await response.json();
       if (response.ok) {
         setReason("");
-        setNotice(`Rendez-vous confirmé pour ${vehicle?.plate ?? plate.trim().toUpperCase()} le ${describeSlot(data.slot)}.`);
+        setConfirmed({ plate: vehicle?.plate ?? plate.trim().toUpperCase(), slot: data.slot });
         refresh();
       } else {
         setNotice(data.error || "Impossible de confirmer le rendez-vous.");
@@ -88,17 +94,22 @@ export default function AppointmentBooking({ vehicle, today }: BookingProps) {
     <section className={styles.booking} aria-labelledby="booking-title">
       <h1 id="booking-title"><CalendarDays size={22} aria-hidden="true" /> Prendre rendez-vous</h1>
       {vehicle && <p>Immatriculation · <strong><VehicleStatusDot status={vehicle.status} />{vehicle.plate}</strong></p>}
-      <p>Du lundi au samedi, de 9 h à 17 h · 30 minutes · Heure de Tunis</p>
+      <p>Du lundi au samedi, de 9 h à 17 h · 1 heure · Heure de Tunis. Réservez au plus tard la veille.</p>
       <label className={styles.bookingDate}>
         Date du rendez-vous
-        <input type="date" value={date} min={today} disabled={saving} onChange={event => {
+        <input type="date" value={date} min={tomorrow} disabled={saving} onChange={event => {
           setDate(event.target.value);
           setNotice("");
           refresh();
         }} />
       </label>
+      <dialog ref={dialog} className={styles.receipt} aria-labelledby="confirmation-title" onClose={() => setConfirmed(null)}>
+        <h2 id="confirmation-title">Rendez-vous confirmé</h2>
+        {confirmed && <p>Votre rendez-vous pour <strong>{confirmed.plate}</strong> a bien été enregistré le {describeSlot(confirmed.slot)} (heure de Tunis).</p>}
+        <form method="dialog"><button className={styles.confirm}>Fermer</button></form>
+      </dialog>
       <div role="status" className={styles.bookingMessage}>{notice}</div>
-      {!validDate ? <p>Choisissez la date du jour ou une date ultérieure.</p>
+      {!validDate ? <p>Choisissez une date à partir de demain.</p>
         : loadError ? <p role="alert">{loadError} <button type="button" className={styles.retry} onClick={refresh}>Réessayer</button></p>
         : !schedule ? <p role="status">Chargement des créneaux…</p>
         : <>

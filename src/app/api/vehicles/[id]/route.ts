@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDatabase } from "@/lib/mongodb";
-import { idFilter, normalizePlate, vehicleFromDocument } from "@/lib/garage";
+import { idFilter, normalizePlate, validFuelCardCode, vehicleFromDocument } from "@/lib/garage";
+import { garageLocalTime } from "@/lib/appointment-times";
 import { requireSession } from "@/lib/auth";
 import { isVehicleStatus, vehicleStatus } from "@/lib/vehicle-status";
 
@@ -33,6 +34,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   if (body.action === "update") {
+    if (!validFuelCardCode(body.fuelCardCode)) return NextResponse.json({ error: "Code de carte carburant invalide (80 caractères maximum)." }, { status: 400 });
     const plate = normalizePlate(String(body.plate || ""));
     const mileage = Number(body.mileage);
     const nextOil = Number(body.nextOil);
@@ -50,7 +52,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const result = await database.collection("vehicles").findOneAndUpdate(
       filter,
-      { $set: { plate, plateKey: plate.replace(/\s/g, ""), make: String(body.make).trim(), model: String(body.model).trim(), year, owner: String(body.owner || "").trim(), phone: String(body.phone || "").trim(), mileage, nextOil, updatedAt: new Date(), ...(body.status === undefined ? {} : { status: vehicleStatus(body.status) }) } },
+      { $set: { ...(body.fuelCardCode === undefined ? {} : { fuelCardCode: body.fuelCardCode.trim() }), plate, plateKey: plate.replace(/\s/g, ""), make: String(body.make).trim(), model: String(body.model).trim(), year, owner: String(body.owner || "").trim(), phone: String(body.phone || "").trim(), mileage, nextOil, updatedAt: new Date(), ...(body.status === undefined ? {} : { status: vehicleStatus(body.status) }) } },
       { returnDocument: "after" },
     );
     if (!result) return NextResponse.json({ error: "Véhicule introuvable." }, { status: 404 });
@@ -63,7 +65,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const existing = await database.collection("vehicles").findOne(filter);
   if (!existing) return NextResponse.json({ error: "Véhicule introuvable." }, { status: 404 });
 
-  const service = { id: crypto.randomUUID(), date: new Date().toISOString().slice(0, 10), kind: String(body.kind), mileage, notes: String(body.notes || "").trim(), mechanic: user.role === "mechanic" ? user.name : String(body.mechanic || "Mécanicien").trim() };
+  const service = { id: crypto.randomUUID(), date: garageLocalTime().slice(0, 10), kind: String(body.kind), mileage, notes: String(body.notes || "").trim(), mechanic: user.role === "mechanic" ? user.name : String(body.mechanic || "Mécanicien").trim() };
   const nextOil = service.kind === "Oil & filter change" ? mileage + 10000 : Number(existing.nextOil);
   const update = { $set: { mileage, nextOil, status: body.ready ? "active" : "maintenance", updatedAt: new Date() }, $push: { history: { $each: [service], $position: 0 } } };
   await database.collection("vehicles").updateOne(filter, update as never);

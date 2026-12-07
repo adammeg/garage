@@ -65,6 +65,7 @@ export default function DailyBookings() {
     </header>
     <div className={styles.share}>
       <Link href="/appointments">Prendre rendez-vous</Link>
+      <Link href="/planning">Planning et historique</Link>
       <button type="button" onClick={copyBookingLink}>Copier le lien</button>
       <span role="status">{copied && "Lien copié"}</span>
     </div>

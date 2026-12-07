@@ -1,5 +1,5 @@
 import { MongoServerError } from "mongodb";
-import { appointmentSlots, garageLocalTime, isBookingDate, isGarageClosed, MAX_APPOINTMENT_REASON_LENGTH } from "@/lib/appointment-times";
+import { appointmentSlots, canReserveDate, overlappingStarts, garageLocalTime, isBookingDate, isGarageClosed, MAX_APPOINTMENT_REASON_LENGTH } from "@/lib/appointment-times";
 import { ensurePlateIndex, idFilter, normalizePlate } from "@/lib/garage";
 import { getDatabase } from "@/lib/mongodb";
 
@@ -14,22 +14,23 @@ export async function bookingAvailability(request: Request, id?: string) {
   if (id !== undefined && !filter) return missingVehicle();
   const date = new URL(request.url).searchParams.get("date");
   const now = garageLocalTime();
-  if (!isBookingDate(date) || date < now.slice(0, 10)) {
-    return Response.json({ error: "Choisissez la date du jour ou une date ultérieure." }, { status: 400 });
+  if (!canReserveDate(date, now.slice(0, 10))) {
+    return Response.json({ error: "Les réservations sont ouvertes à partir de demain." }, { status: 400 });
   }
 
   const vehicles = (await getDatabase()).collection<VehicleSchedule>("vehicles");
   const vehicle = filter ? await vehicles.findOne(filter, { projection: { appointmentSlots: 1, appointmentReasons: 1 } }) : null;
   if (filter && !vehicle) return missingVehicle();
 
-  const slots = appointmentSlots(date).filter(slot => slot > now);
-  const reservations = await vehicles.find({ appointmentSlots: { $in: slots } }, {
-    projection: { _id: 0, appointmentSlots: { $setIntersection: ["$appointmentSlots", slots] } },
+  const slots = appointmentSlots(date);
+  const starts = [...new Set(slots.flatMap(overlappingStarts))];
+  const reservations = await vehicles.find({ appointmentSlots: { $in: starts } }, {
+    projection: { _id: 0, appointmentSlots: { $setIntersection: ["$appointmentSlots", starts] } },
   }).toArray();
   const booked = new Set(reservations.flatMap(row => row.appointmentSlots ?? []));
   const upcoming = (vehicle?.appointmentSlots ?? []).filter(slot => slot >= now).sort();
   return Response.json({
-    available: slots.filter(slot => !booked.has(slot)),
+    available: slots.filter(slot => !overlappingStarts(slot).some(start => booked.has(start))),
     upcoming,
     reasons: Object.fromEntries(upcoming.map(slot => [slot, vehicle?.appointmentReasons?.[slot] ?? null])),
   }, { headers: { "Cache-Control": "private, no-store" } });
@@ -51,7 +52,10 @@ export async function reserveAppointment(request: Request, id?: string) {
     return Response.json({ error: "Le garage est fermé le dimanche." }, { status: 400 });
   }
   if (!isBookingDate(date) || !appointmentSlots(date).includes(slot)) {
-    return Response.json({ error: "Choisissez un créneau de 30 minutes entre 9 h et 17 h." }, { status: 400 });
+    return Response.json({ error: "Choisissez un créneau d’une heure entre 9 h et 17 h." }, { status: 400 });
+  }
+  if (!canReserveDate(date)) {
+    return Response.json({ error: "Les réservations sont ouvertes à partir de demain." }, { status: 400 });
   }
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (!reason || reason.length > MAX_APPOINTMENT_REASON_LENGTH) {
@@ -61,15 +65,16 @@ export async function reserveAppointment(request: Request, id?: string) {
   const vehicles = (await getDatabase()).collection<VehicleSchedule>("vehicles");
   // The unique multikey index reserves each slot garage-wide, including simultaneous requests.
   await vehicles.createIndex({ appointmentSlots: 1 }, { unique: true, sparse: true });
-  if (slot <= garageLocalTime()) {
-    return Response.json({ error: "Ce créneau est passé. Choisissez un autre horaire." }, { status: 409 });
+  const legacyStarts = overlappingStarts(slot).filter(start => start !== slot);
+  if (await vehicles.findOne({ appointmentSlots: { $in: legacyStarts } }, { projection: { _id: 1 } })) {
+    return Response.json({ error: "Un rendez-vous occupe déjà une partie de cette heure." }, { status: 409 });
   }
   if (manual) {
     await ensurePlateIndex(vehicles);
     // Older imported records may have the displayed plate but no normalized key.
     if (!await vehicles.findOne({ plateKey }, { projection: { _id: 1 } })) {
       await vehicles.updateOne({
-        plateKey: { $exists: false },
+        plateKey: { $exists: false }, plate: { $type: "string" },
         $expr: { $eq: [
           { $replaceAll: { input: { $toUpper: "$plate" }, find: " ", replacement: "" } },
           { $literal: plateKey },

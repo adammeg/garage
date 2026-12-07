@@ -103,3 +103,8 @@
   .nextService strong { overflow-wrap: anywhere; }
   .backLink { text-align: right; }
 }
+.receipt { margin: auto; width: min(420px, 90vw); padding: 24px; border: 1px solid #c7d9e6; border-radius: 14px; color: #123e61; }
+.receipt::backdrop { background: #102d4d80; }
+.receipt button { margin-top: 18px; }
+.fuelCard { margin: 18px auto; width: min(700px, 100%); padding: 16px; border: 1px solid #d6e5f2; border-radius: 12px; background: white; }
+.fuelCard code { display: block; margin-top: 6px; font-size: 18px; overflow-wrap: anywhere; }

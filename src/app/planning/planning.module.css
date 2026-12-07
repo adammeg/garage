@@ -1,0 +1,19 @@
+.page { max-width: 840px; margin: auto; padding: 32px 18px 64px; color: #173d65; }
+.page > a { color: #075e9c; text-decoration: underline; }
+.page h1 { margin: 22px 0 16px; }
+.page h2 { margin-top: 28px; font-size: 21px; }
+.page h3 { font-size: 18px; }
+.page section { margin-top: 14px; padding: 18px; border-radius: 12px; border: 1px solid #dce5f0; background: white; }
+.page p, .page li span { margin-top: 6px; color: #435c73; line-height: 1.5; overflow-wrap: anywhere; }
+.page ul { list-style: none; }
+.page li { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e4ebf2; overflow-wrap: anywhere; }
+.page li span { display: block; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 12px; }
+.controls label { display: grid; gap: 5px; font-size: 14px; font-weight: 700; max-width: 100%; }
+.controls input, .controls select, .controls button { padding: 9px 12px; min-height: 44px; border-radius: 7px; font: inherit; max-width: 100%; }
+.controls input, .controls select { background: white; color: inherit; border: 1px solid #b7cbda; }
+.controls button { border: 1px solid #0b568b; background: #0b568b; color: white; cursor: pointer; }
+.controls button.secondary { background: white; color: #0b568b; }
+.controls button:disabled { opacity: .65; }
+.controls p { flex-basis: 100%; }
+.controls p:empty { display: none; }
