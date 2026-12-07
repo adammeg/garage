@@ -37,7 +37,7 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 ## Workshop planning and Telegram
 
-Open **Planning et historique** on the dashboard to review appointments and completed maintenance by date, or block and reopen a morning (09:00–13:00), afternoon (13:00–17:00), or whole day. Bookings use one-hour slots in Africa/Tunis and close at midnight before the appointment day.
+Open **Rendez-vous** in the workspace navigation and select a calendar day to review bookings, completed maintenance, and scheduling changes. Mechanics can create, edit, move, or cancel upcoming appointments, and block or reopen a morning (09:00–13:00), afternoon (13:00–17:00), or whole day. Bookings use one-hour slots in Africa/Tunis and close at midnight before the appointment day.
 
 The production scheduler in `vercel.json` calls `GET /api/cron/planning` daily at 06:00 UTC (07:00 Tunis). Configure these server-side environment variables in addition to the existing MongoDB settings and redeploy:
 

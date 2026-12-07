@@ -1,9 +1,10 @@
 "use server";
 
-import { ObjectId } from "mongodb";
+import { MongoServerError, ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
-import { garageLocalTime, isBookingDate, isGarageClosed } from "@/lib/appointment-times";
+import { appointmentSlots, canReserveDate, overlappingStarts, MAX_APPOINTMENT_REASON_LENGTH, garageLocalTime, isBookingDate, isGarageClosed } from "@/lib/appointment-times";
 import { getSessionUser } from "@/lib/auth";
+import { reserveAppointmentDetails } from "@/lib/booking";
 import { changeClosure } from "@/lib/calendar-blocks";
 import { getDatabase } from "@/lib/mongodb";
 import { encryptBotToken } from "@/lib/telegram";
@@ -43,4 +44,64 @@ export async function configureTelegram(_: string, form: FormData) {
   }
   revalidatePath("/planning");
   return "Configuration Telegram enregistrée.";
+}
+
+export async function addAppointment(_: string, form: FormData) {
+  if (!await getSessionUser()) return "Reconnectez-vous à l’atelier.";
+  const result = await reserveAppointmentDetails({ plate: form.get("plate"), slot: form.get("slot"), reason: form.get("reason") });
+  if (!result.ok) return (await result.json()).error as string;
+  revalidatePath("/planning");
+  return "Rendez-vous enregistré.";
+}
+
+export async function editAppointment(_: string, form: FormData) {
+  if (!await getSessionUser()) return "Reconnectez-vous à l’atelier.";
+  const id = String(form.get("vehicleId")), original = String(form.get("original"));
+  const now = garageLocalTime();
+  if (!ObjectId.isValid(id) || !/^\d{4}-\d{2}-\d{2}T\d{2}:(00|30)$/.test(original) || original <= now) {
+    return "Seuls les rendez-vous à venir peuvent être modifiés.";
+  }
+  const action = form.get("action");
+  if (action !== "save" && action !== "cancel") return "Action invalide.";
+  const cancel = action === "cancel";
+  const target = String(form.get("date")) + "T" + String(form.get("time"));
+  const move = !cancel && target !== original;
+  const reason = String(form.get("reason") ?? "").trim();
+  if (!cancel && (!reason || reason.length > MAX_APPOINTMENT_REASON_LENGTH)) return "Indiquez un motif valide.";
+  if (move && (!canReserveDate(target.slice(0, 10), now.slice(0, 10)) || !appointmentSlots(target.slice(0, 10)).includes(target))) {
+    return "Choisissez un créneau d’une heure à partir de demain, du lundi au samedi.";
+  }
+
+  const vehicles = (await getDatabase()).collection("vehicles");
+  const previousReason = String(form.get("previousReason") ?? "") || null;
+  const filter = { _id: new ObjectId(id), calendarBlock: { $ne: true },
+    appointmentSlots: { $eq: original, ...(move && { $ne: target }) },
+    [`appointmentReasons.${original}`]: previousReason,
+  };
+  const conflict = "Ce créneau est déjà occupé ou bloqué.";
+  if (move) {
+    await vehicles.createIndex({ appointmentSlots: 1 }, { unique: true, sparse: true });
+    if (await vehicles.findOne({ appointmentSlots: { $in: overlappingStarts(target).filter(s => s !== original) } }, { projection: { _id: 1 } })) return conflict;
+  }
+  // Release and claim the two slots on the same vehicle in one indexed write.
+  const stages = [];
+  if (move || cancel) {
+    const remaining = { $setDifference: ["$appointmentSlots", [original]] };
+    stages.push({ $set: {
+      appointmentSlots: move ? { $concatArrays: [remaining, [target]] } : { $cond: [{ $size: remaining }, remaining, "$$REMOVE"] },
+      appointmentChanges: { $concatArrays: [{ $ifNull: ["$appointmentChanges", []] }, { $literal: [{
+        id: crypto.randomUUID(), slot: original, reason: previousReason, movedTo: move ? target : null,
+      }] }] },
+    } }, { $unset: `appointmentReasons.${original}` });
+  }
+  if (!cancel) stages.push({ $set: { [`appointmentReasons.${target}`]: { $literal: reason } } });
+  try {
+    const result = await vehicles.updateOne(filter, stages);
+    if (!result.matchedCount) return "Ce rendez-vous a changé. Actualisez le calendrier.";
+  } catch (error) {
+    if (error instanceof MongoServerError && error.code === 11000) return conflict;
+    throw error;
+  }
+  revalidatePath("/planning");
+  return cancel ? "Rendez-vous annulé." : "Rendez-vous enregistré.";
 }

@@ -1,3 +1,4 @@
+import { calendarMonth } from "../src/lib/calendar-month.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
@@ -59,4 +60,15 @@ test("daily Telegram delivery includes the count, plate, problem and entire long
   assert.ok(calls[2].url.endsWith("/sendDocument"));
   assert.equal(calls[2].body.get("chat_id"), "-12345");
   assert.ok((await calls[2].body.get("document").text()).endsWith(jobs.at(-1).reason));
+});
+
+test("calendar uses Monday-first columns and handles leap months and year boundaries", () => {
+  const feb = calendarMonth("2024-02-29");
+  assert.equal(feb.offset, 3);
+  assert.equal(feb.days.length, 29);
+  assert.equal(feb.days.at(-1), "2024-02-29");
+  assert.equal(feb.next, "2024-03-01");
+  assert.equal(calendarMonth("2025-02-14").days.length, 28);
+  assert.equal(calendarMonth("2024-01-31").previous, "2023-12-01");
+  assert.equal(calendarMonth("2024-12-01").next, "2025-01-01");
 });

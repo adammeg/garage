@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { configureTelegram, setClosure } from "./actions";
+import { MAX_APPOINTMENT_REASON_LENGTH, nextDay } from "@/lib/appointment-times";
+import type { DailyBooking } from "@/lib/daily-schedule";
+import { addAppointment, editAppointment, configureTelegram, setClosure } from "./actions";
 import styles from "./planning.module.css";
 
 export function ClosureForm({ date }: { date: string }) {
@@ -30,4 +32,41 @@ export function TelegramForm({ chatId }: { chatId: string }) {
     {chatId && <button className={styles.secondary} formNoValidate disabled={pending} name="action" value="disable">Désactiver</button>}
     <p role="status">{message}</p>
   </form>;
+}
+
+export function NewAppointment({ available }: { available: string[] }) {
+  const [message, action, pending] = useActionState(addAppointment, "");
+  return <details className={styles.editor}><summary>Ajouter un rendez-vous</summary>
+    <form className={styles.controls} action={action}>
+      <label>Immatriculation<input name="plate" maxLength={80} required /></label>
+      <label>Créneau<select name="slot" required>{available.map(slot =>
+        <option value={slot} key={slot}>{slot.slice(11)}</option>)}</select></label>
+      <label>Motif<input name="reason" maxLength={MAX_APPOINTMENT_REASON_LENGTH} required /></label>
+      <button disabled={pending}>Ajouter</button><p role="status">{message}</p>
+    </form>
+  </details>;
+}
+
+export function AppointmentEditor({ booking, today }: { booking: DailyBooking & { vehicleId: string }; today: string }) {
+  const [message, action, pending] = useActionState(editAppointment, "");
+  const currentTime = booking.slot.slice(11);
+  const times = Array.from({ length: 8 }, (_, i) => String(i + 9).padStart(2, "0") + ":00");
+  if (!times.includes(currentTime)) times.push(currentTime);
+  return <details className={styles.editor}><summary>Gérer le rendez-vous</summary>
+    <form className={styles.controls} action={action} onSubmit={event => {
+      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      if (submitter instanceof HTMLButtonElement && submitter.value === "cancel" &&
+          !window.confirm("Annuler le rendez-vous de " + booking.plate + " ?")) event.preventDefault();
+    }}>
+      <input type="hidden" name="vehicleId" value={booking.vehicleId} />
+      <input type="hidden" name="original" value={booking.slot} />
+      <input type="hidden" name="previousReason" value={booking.reason ?? ""} />
+      <label>Date<input type="date" name="date" min={booking.slot.slice(0, 10) === today ? today : nextDay(today)} defaultValue={booking.slot.slice(0, 10)} required /></label>
+      <label>Heure<select name="time" defaultValue={currentTime}>{times.sort().map(time => <option key={time}>{time}</option>)}</select></label>
+      <label>Motif<input name="reason" maxLength={MAX_APPOINTMENT_REASON_LENGTH} defaultValue={booking.reason ?? ""} required /></label>
+      <button name="action" value="save" disabled={pending}>Enregistrer</button>
+      <button className={styles.secondary} name="action" value="cancel" formNoValidate disabled={pending}>Annuler le rendez-vous</button>
+      <p role="status">{message}</p>
+    </form>
+  </details>;
 }

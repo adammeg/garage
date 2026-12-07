@@ -1,10 +1,10 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IScannerControls } from "@zxing/browser";
 import { QRCodeSVG } from "qrcode.react";
-import { useRouter } from "next/navigation";
-import { Activity, ArrowRight, BriefcaseBusiness, CalendarDays, CarFront, Check, Clock3, Download, FilePlus2, Gauge, KeyRound, LogOut, Pencil, Plus, QrCode, Search, ShieldCheck, Trash2, UsersRound, Wrench, X } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Activity, ArrowRight, CalendarDays, CarFront, Check, Clock3, Download, FilePlus2, KeyRound, Pencil, Plus, QrCode, Search, Trash2, UsersRound, Wrench, X } from "lucide-react";
 import styles from "./page.module.css";
 import FrenchInterface from "./french-interface";
 
@@ -13,6 +13,7 @@ import { statusLabels, type VehicleStatus } from "@/lib/vehicle-status";
 import VehicleStatusDot from "./vehicle-status-dot";
 import { garageLocalTime } from "@/lib/appointment-times";
 import { FuelCardDetails, FuelCardFields } from "./fuel-card";
+import { dashboardSection, WorkspaceHeader, WorkspaceNavigation } from "./workspace-navigation";
 import DailyBookings from "./daily-bookings";
 type Mechanic = { name: string; email: string; specialty: string };
 type AuthUser = { id: string; name: string; email: string; role: "admin" | "mechanic"; specialty?: string };
@@ -21,13 +22,13 @@ const fmt = (value: number) => new Intl.NumberFormat("fr-FR").format(value);
 const statusOptions = Object.keys(statusLabels) as VehicleStatus[];
 const statusSymbols: Record<VehicleStatus, string> = { active: "🟢", maintenance: "🟠", inactive: "🔴" };
 
-export default function Home() {
+function Dashboard() {
   const router = useRouter();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [mechanics, setMechanics] = useState<Mechanic[]>([]);
   const [saving, setSaving] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const [section, setSection] = useState("Overview");
+  const section = dashboardSection(useSearchParams().get("section"), authUser?.role === "admin");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<VehicleStatus | "all">("all");
   const [modal, setModal] = useState<Modal>(null);
@@ -231,23 +232,12 @@ export default function Home() {
     setNotice(`Statut enregistré pour ${updated.plate}.`);
   }
 
-  const logout = useCallback(async () => {
-    const response = await fetch("/api/auth/logout", { method: "POST" });
-    if (!response.ok) { setNotice("Impossible de se déconnecter."); return; }
-    window.location.replace("/connexion");
-  }, []);
   const isAdmin = authUser?.role === "admin";
-  const menu = [{ label: "Overview", icon: Gauge }, { label: "Vehicles", icon: CarFront }, { label: "Work log", icon: BriefcaseBusiness }, ...(isAdmin ? [{ label: "Mechanics", icon: UsersRound }] : [])];
 
   return <FrenchInterface><div className={styles.shell}>
-    <aside className={styles.sidebar}>
-      <a className={styles.brand} aria-label="Vue d’ensemble" href="#overview" onClick={() => setSection("Overview")}><span className={styles.brandMark}><Wrench size={19} /></span><span>ATELIER<span className={styles.brandSub}>GARAGE MANAGEMENT</span></span></a>
-      <div className={styles.branch}><span className={styles.branchDot} /> TUNIS</div><span className={styles.navCaption}>WORKSPACE</span>
-      <nav className={styles.nav} aria-label="Main navigation">{menu.map(({ label, icon: Icon }) => <button key={label} className={`${styles.navItem} ${section === label ? styles.navActive : ""}`} onClick={() => setSection(label)}><Icon size={18} /><span>{label}</span>{label === "Work log" && jobsToday.length > 0 && <span className={styles.navCount}>{jobsToday.length}</span>}</button>)}</nav>
-      <div className={styles.sideBottom}><div className={styles.userCard}><span className={styles.avatar}>{authUser?.name.split(" ").map((part) => part[0]).join("").slice(0, 2) || "AG"}</span><span className={styles.userInfo}><b>{authUser?.name || "Atelier Garage"}</b><small>{authUser?.role === "admin" ? "Administrateur" : "Mécanicien"} · Atelier Garage</small></span><button className={styles.iconButton} title="Se déconnecter" onClick={() => void runAction(logout)}><LogOut size={16} /></button></div></div>
-    </aside>
+    <WorkspaceNavigation section={section} user={authUser} jobsToday={jobsToday.length} />
     <main id="overview" className={styles.main}>
-      <header className={styles.topbar}><div className={styles.mobileBrand}><span className={styles.brandMark}><Wrench size={18} /></span> ATELIER</div><div className={styles.breadcrumb}>Workspace <span>/</span> <b>{section}</b></div><div className={styles.topActions}><span className={styles.roleSelect}><ShieldCheck size={15} />{authUser && (isAdmin ? "Administrateur" : "Mécanicien")}</span><button className={styles.mobileLogout} title="Se déconnecter" onClick={() => void runAction(logout)}><LogOut size={18} /></button></div></header>
+      <WorkspaceHeader section={section} user={authUser} />
       <div className={styles.content}>
         <div className={styles.pageHeading}><div><div className={styles.eyebrow}><CalendarDays size={14} /> {dateLabel}</div><h1>{section === "Overview" ? "Good morning" : section}<span className={styles.headingDot}>.</span></h1><p>{section === "Overview" ? "Here's what's happening at the garage today." : section === "Vehicles" ? "Find vehicles, review their records, and print service QR codes." : section === "Work log" ? "Every job completed and every note added to a vehicle." : "Manage the technicians working in your garage."}</p></div><div className={styles.headingActions}><button className={styles.secondaryButton} onClick={() => setModal("scan")}><QrCode size={16} /> Scan vehicle</button><button className={styles.primaryButton} onClick={() => setModal("vehicle")}><Plus size={17} /> New arrival</button></div></div>
         {authUser && section === "Overview" && <DailyBookings />}
@@ -261,7 +251,7 @@ export default function Home() {
           <div className={styles.searchPanel}><div className={styles.quickTitle}><span className={styles.quickIcon}><Search size={17} /></span><span><b>Find a vehicle</b><small>Search by registration, make, model, or owner</small></span></div><div className={styles.searchBox}><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Try 205 TN 1234" aria-label="Search vehicles" /></div>{search && <div className={styles.searchResults}>{matching.slice(0, 5).map((car) => <button key={car.id} onClick={() => { setSearch(""); showVehicle(car); }}><span className={styles.carThumb}><CarFront size={17} /></span><span><b><VehicleStatusDot status={car.status} />{car.plate}</b><small>{car.make} {car.model} · {car.owner}</small></span><ArrowRight size={15} /></button>)}{matching.length === 0 && <p>Aucun véhicule ne correspond à votre recherche.</p>}</div>}</div>
           <div className={styles.actionPanel}><div className={styles.quickTitle}><span className={`${styles.quickIcon} ${styles.quickOrange}`}><Activity size={17} /></span><span><b>Quick actions</b><small>Keep the day moving</small></span></div><div className={styles.actionButtons}><button disabled={!vehicles.length} onClick={() => { setSelected(null); setModal("service"); }}><span className={styles.actionCircle}><FilePlus2 size={17} /></span><span>Log service</span><ArrowRight size={14} /></button><button onClick={() => setModal("scan")}><span className={styles.actionCircle}><QrCode size={17} /></span><span>Scan QR code</span><ArrowRight size={14} /></button></div></div>
         </section>
-        {section === "Mechanics" ? <section className={styles.tablePanel}><div className={styles.tableHeading}><div><h2>Garage mechanics <span>{mechanics.length}</span></h2><p>People with access to the workshop workspace.</p></div><button className={styles.primaryButton} onClick={() => setModal("mechanic")}><Plus size={16} /> Create account</button></div><div className={styles.mechanicsGrid}>{mechanics.map((person) => <article className={styles.mechanicCard} key={person.email}><span className={styles.mechanicAvatar}>{person.name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span><div><b>{person.name}</b><small>{person.email}</small><span>{person.specialty}</span></div><span className={styles.activeTag}><i /> Active</span></article>)}</div></section> : section === "Work log" ? <section className={styles.tablePanel}><div className={styles.tableHeading}><div><h2>Recent work</h2><p>Service entries across all vehicles.</p></div><button disabled={!vehicles.length} className={styles.secondaryButton} onClick={() => { setSelected(null); setModal("service"); }}><Plus size={16} /> Log service</button></div><div className={styles.tableWrap}><table><thead><tr><th>VEHICLE</th><th>SERVICE</th><th>MECHANIC</th><th>DATE</th><th>MILEAGE</th></tr></thead><tbody>{vehicles.flatMap((car) => car.history.map((job) => ({ ...job, car }))).sort((a, b) => b.date.localeCompare(a.date)).map((item) => <tr key={item.id}><td><button className={styles.plateLink} onClick={() => showVehicle(item.car)}><VehicleStatusDot status={item.car.status} />{item.car.plate}</button><small>{item.car.make} {item.car.model}</small></td><td data-label="Intervention"><b>{item.kind}</b><small>{item.notes || "No additional notes"}</small></td><td data-label="Mécanicien">{item.mechanic}</td><td data-label="Date">{item.date}</td><td data-label="Kilométrage">{fmt(item.mileage)} km</td></tr>)}</tbody></table></div></section> : <section className={styles.tablePanel}><div className={styles.tableHeading}><div><h2>{section === "Overview" ? "Today's arrivals" : "Véhicules"}<span>{listedVehicles.length}</span></h2><p>{section === "Overview" ? "Vehicles checked in at the garage today." : "Select a vehicle to see its full service history and QR code."}</p></div>{section === "Overview" && <button className={styles.textButton} onClick={() => setSection("Vehicles")}>View all vehicles <ArrowRight size={15} /></button>}</div>
+        {section === "Mechanics" ? <section className={styles.tablePanel}><div className={styles.tableHeading}><div><h2>Garage mechanics <span>{mechanics.length}</span></h2><p>People with access to the workshop workspace.</p></div><button className={styles.primaryButton} onClick={() => setModal("mechanic")}><Plus size={16} /> Create account</button></div><div className={styles.mechanicsGrid}>{mechanics.map((person) => <article className={styles.mechanicCard} key={person.email}><span className={styles.mechanicAvatar}>{person.name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span><div><b>{person.name}</b><small>{person.email}</small><span>{person.specialty}</span></div><span className={styles.activeTag}><i /> Active</span></article>)}</div></section> : section === "Work log" ? <section className={styles.tablePanel}><div className={styles.tableHeading}><div><h2>Recent work</h2><p>Service entries across all vehicles.</p></div><button disabled={!vehicles.length} className={styles.secondaryButton} onClick={() => { setSelected(null); setModal("service"); }}><Plus size={16} /> Log service</button></div><div className={styles.tableWrap}><table><thead><tr><th>VEHICLE</th><th>SERVICE</th><th>MECHANIC</th><th>DATE</th><th>MILEAGE</th></tr></thead><tbody>{vehicles.flatMap((car) => car.history.map((job) => ({ ...job, car }))).sort((a, b) => b.date.localeCompare(a.date)).map((item) => <tr key={item.id}><td><button className={styles.plateLink} onClick={() => showVehicle(item.car)}><VehicleStatusDot status={item.car.status} />{item.car.plate}</button><small>{item.car.make} {item.car.model}</small></td><td data-label="Intervention"><b>{item.kind}</b><small>{item.notes || "No additional notes"}</small></td><td data-label="Mécanicien">{item.mechanic}</td><td data-label="Date">{item.date}</td><td data-label="Kilométrage">{fmt(item.mileage)} km</td></tr>)}</tbody></table></div></section> : <section className={styles.tablePanel}><div className={styles.tableHeading}><div><h2>{section === "Overview" ? "Today's arrivals" : "Véhicules"}<span>{listedVehicles.length}</span></h2><p>{section === "Overview" ? "Vehicles checked in at the garage today." : "Select a vehicle to see its full service history and QR code."}</p></div>{section === "Overview" && <button className={styles.textButton} onClick={() => router.push("/?section=vehicles")}>View all vehicles <ArrowRight size={15} /></button>}</div>
           {section === "Vehicles" ? (
             <div className={styles.statusFilters} role="group" aria-label="Filtrer les véhicules par statut">
               <button type="button" aria-pressed={statusFilter === "all"} onClick={() => setStatusFilter("all")}>Tous</button>
@@ -278,7 +268,6 @@ export default function Home() {
         <footer className={styles.footer}><span>ATELIER GARAGE <i /> Workshop dashboard</span></footer>
       </div>
     </main>
-    <nav className={styles.mobileNav} aria-label="Navigation mobile">{menu.map(({ label, icon: Icon }) => <button key={label} className={section === label ? styles.mobileNavActive : ""} onClick={() => setSection(label)}><Icon size={19} /><span>{label}</span></button>)}</nav>
     {modal && <div className={styles.overlay} onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null); }}><section className={`${styles.dialog} ${modal === "qr" ? styles.qrDialog : ""}`} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className={styles.dialogHead}><div><span className={styles.dialogEyebrow}>{modal === "qr" ? "DIGITAL SERVICE RECORD" : modal === "scan" ? "VEHICLE LOOKUP" : "ATELIER GARAGE"}</span><h2 id="modal-title">{(modal === "qr" || modal === "edit") && selected && <VehicleStatusDot status={selected.status} />}{modal === "vehicle" ? "Register an arrival" : modal === "service" ? "Log a service" : modal === "mechanic" ? "Create mechanic account" : modal === "scan" ? "Scan or search vehicle" : `${selected?.plate ?? "Vehicle"} · ${selected?.make} ${selected?.model}`}</h2></div><button className={styles.iconButton} onClick={() => setModal(null)} aria-label="Close"><X size={18} /></button></div>
       {modal === "vehicle" && <form className={styles.form} onSubmit={event => submitForm(event, addVehicle)}><div className={styles.formGrid}><label>Registration number<input name="plate" required placeholder="205 TN 1234" /></label><label>Owner name<input name="owner" placeholder="Full name" /></label><label>Make<input name="make" required placeholder="Peugeot" /></label><label>Model<input name="model" required placeholder="208" /></label><label>Year<input name="year" type="number" min="1950" max="2035" required defaultValue="2022" /></label><label>Phone<input name="phone" placeholder="+216 ..." /></label><label>Current mileage (km)<input name="mileage" type="number" min="0" required placeholder="68420" /></label><label>Next oil change (km)<input name="nextOil" type="number" min="0" required placeholder="74000" /></label><FuelCardFields /></div><div className={styles.formNote}><QrCode size={16} /> A unique QR code will be available for this vehicle.</div><div className={styles.dialogActions}><button type="button" className={styles.secondaryButton} onClick={() => setModal(null)}>Cancel</button><button disabled={saving} className={styles.primaryButton}><Plus size={16} /> Add vehicle</button></div></form>}
       {modal === "edit" && selected && <form className={styles.form} onSubmit={event => submitForm(event, updateVehicle)}><div className={styles.formGrid}><label>Immatriculation<input name="plate" required defaultValue={selected.plate} /></label><label>Nom du propriétaire<input name="owner" defaultValue={selected.owner} /></label><label>Marque<input name="make" required defaultValue={selected.make} /></label><label>Modèle<input name="model" required defaultValue={selected.model} /></label><label>Année<input name="year" type="number" min="1950" max="2035" required defaultValue={selected.year} /></label><label>Téléphone<input name="phone" defaultValue={selected.phone} /></label><label>Kilométrage actuel (km)<input name="mileage" type="number" min="0" required defaultValue={selected.mileage} /></label><label>Prochaine vidange (km)<input name="nextOil" type="number" min="0" required defaultValue={selected.nextOil} /></label><FuelCardFields vehicle={selected} /></div><div className={styles.dialogActions}><button type="button" className={styles.secondaryButton} onClick={() => setModal("qr")}>Annuler</button><button disabled={saving} className={styles.primaryButton}><Check size={16} /> Enregistrer les modifications</button></div></form>}
@@ -289,4 +278,8 @@ export default function Home() {
     </section></div>}
     {notice && <div role="status" className={styles.toast}><Check size={16} /> {notice}</div>}
   </div></FrenchInterface>;
+}
+
+export default function Home() {
+  return <Suspense fallback={<main>Chargement de l’atelier…</main>}><Dashboard /></Suspense>;
 }

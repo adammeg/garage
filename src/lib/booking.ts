@@ -37,7 +37,10 @@ export async function bookingAvailability(request: Request, id?: string) {
 }
 
 export async function reserveAppointment(request: Request, id?: string) {
-  const body = await request.json().catch(() => null);
+  return reserveAppointmentDetails(await request.json().catch(() => null), id);
+}
+
+export async function reserveAppointmentDetails(body: { plate?: unknown; slot?: unknown; reason?: unknown } | null, id?: string) {
   const plate = typeof body?.plate === "string" ? normalizePlate(body.plate) : "";
   const manual = id === undefined;
   if (manual && (!/[\p{L}\p{N}]/u.test(plate) || plate.length > 80)) {
@@ -46,7 +49,7 @@ export async function reserveAppointment(request: Request, id?: string) {
   const plateKey = plate.replace(/\s/g, "");
   const filter = manual ? { plateKey } : idFilter(id);
   if (!filter) return missingVehicle();
-  const slot = body?.slot;
+  const slot = typeof body?.slot === "string" ? body.slot : "";
   const date = typeof slot === "string" ? slot.slice(0, 10) : null;
   if (isBookingDate(date) && isGarageClosed(date)) {
     return Response.json({ error: "Le garage est fermé le dimanche." }, { status: 400 });
@@ -57,7 +60,7 @@ export async function reserveAppointment(request: Request, id?: string) {
   if (!canReserveDate(date)) {
     return Response.json({ error: "Les réservations sont ouvertes à partir de demain." }, { status: 400 });
   }
-  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
   if (!reason || reason.length > MAX_APPOINTMENT_REASON_LENGTH) {
     return Response.json({ error: `Indiquez le motif du rendez-vous (${MAX_APPOINTMENT_REASON_LENGTH} caractères maximum).` }, { status: 400 });
   }
